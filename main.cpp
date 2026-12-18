@@ -1,172 +1,151 @@
+#include "BTree.h"
+
+#include <charconv>
 #include <iostream>
-#include <cstdlib>
+#include <random>
+#include <sstream>
+#include <string>
+#include <system_error>
+#include <vector>
 
-using namespace std;
+namespace {
 
-// Constants for B-tree properties
-const int MAX_KEYS = 5;  // Maximum number of keys in a node
-const int MIN_KEYS = 3;  // Minimum number of keys in a node
+using Tree = BTree<long long, 5>;
 
-// Structure for a B-tree node
-struct TreeNode {
-    int keys[MAX_KEYS + 1];       // Array to store keys
-    int numKeys;                  // Number of keys currently in the node
-    TreeNode* children[MAX_KEYS + 2];  // Array of child pointers
-};
+constexpr long long kMaxRandom = 1000000;
+constexpr std::size_t kMaxShown = 200;  // Larger trees and results are summarized
 
-// Global variable to store the root of the B-tree
-TreeNode* root = nullptr;
+void showHelp() {
+    std::cout << "  add 5 3 8       add keys\n"
+              << "  remove 5        remove keys\n"
+              << "  find 5          check whether a key is in the tree\n"
+              << "  range 10 20     list the keys from 10 to 20\n"
+              << "  random 1000     start again with 1000 random keys from 0 to 3000\n"
+              << "  show            draw the tree\n"
+              << "  clear           remove everything\n"
+              << "  help            show this list\n"
+              << "  quit            stop\n";
+}
 
-// Function prototypes
-TreeNode* createNode(int key, TreeNode* child);
-void insertInNode(int key, int location, TreeNode* node, TreeNode* child);
-void transferNode(int key, int* ptrKey, int location, TreeNode* node, TreeNode* child, TreeNode** newNode);
-int nodeValue(int key, int* ptrKey, TreeNode* node, TreeNode** child);
-void insertInTree(int key);
-void traverse(TreeNode* current);
+void showSummary(const Tree& tree) {
+    std::cout << "Keys: " << tree.size() << ", nodes: " << tree.nodes() << ", levels: " << tree.levels() << "\n";
+}
+
+void show(const Tree& tree) {
+    if (tree.size() == 0) {
+        std::cout << "The tree is empty.\n";
+        return;
+    }
+    if (tree.size() <= kMaxShown) {
+        tree.print(std::cout);
+    }
+    showSummary(tree);
+}
+
+// Reads the rest of the line as whole numbers. Explains the problem and returns
+// nothing if any of them isn't one, or if there aren't as many as expected.
+// Expecting 0 accepts any number of them.
+std::vector<long long> readNumbers(std::istringstream& words, std::size_t expected, const std::string& example) {
+    std::vector<long long> numbers;
+    std::string word;
+    while (words >> word) {
+        long long number = 0;
+        const char* const end = word.data() + word.size();
+        const auto [stop, error] = std::from_chars(word.data(), end, number);
+        if (error == std::errc::result_out_of_range) {
+            std::cout << word << " is too large.\n";
+            return {};
+        }
+        if (error != std::errc() || stop != end) {
+            std::cout << word << " isn't a whole number.\n";
+            return {};
+        }
+        numbers.push_back(number);
+    }
+    if (numbers.empty() || (expected != 0 && numbers.size() != expected)) {
+        std::cout << "Please enter it like this: " << example << "\n";
+        return {};
+    }
+    return numbers;
+}
+
+void showRange(const Tree& tree, long long low, long long high) {
+    if (high < low) {
+        std::swap(low, high);
+    }
+    const Tree::Range range = tree.findRange(low, high);
+    for (std::size_t i = 0; i < range.keys.size() && i < kMaxShown; ++i) {
+        std::cout << (i == 0 ? "" : " ") << range.keys[i];
+    }
+    if (range.keys.size() > kMaxShown) {
+        std::cout << " ...";
+    }
+    std::cout << (range.keys.empty() ? "" : "\n") << "Found " << range.keys.size() << " from " << low << " to " << high
+              << ", reading " << range.nodesRead << " of " << tree.nodes() << " nodes\n";
+}
+
+void fillRandomly(Tree& tree, long long count, std::mt19937_64& random) {
+    if (count < 1 || count > kMaxRandom) {
+        std::cout << "Please choose from 1 to " << kMaxRandom << " keys.\n";
+        return;
+    }
+    tree.clear();
+    std::uniform_int_distribution<long long> key(0, 3 * count);
+    while (tree.size() < static_cast<std::size_t>(count)) {
+        tree.insert(key(random));  // Has no effect if the key is already there
+    }
+    showSummary(tree);
+}
+
+}  // namespace
 
 int main() {
-    int N;
-    cout << "How many random integer keys would you like in your B-tree? " << endl;
-    cin >> N;
+    std::cout << "B-tree with up to 4 keys in each node\n";
+    showHelp();
 
-    while (N < 399) {
-        cout << "The value you entered was less than 400, please enter a value greater than 400. " << endl;
-        cout << "How many random integer keys would you like in your B-tree? " << endl;
-        cin >> N;
-    }
+    Tree tree;
+    std::mt19937_64 random(std::random_device{}());
+    std::string line;
+    while (std::cout << "\n> " << std::flush && std::getline(std::cin, line)) {
+        std::istringstream words(line);
+        std::string command;
+        words >> command;
 
-    int randArray[N];
-    int randIntMax = 3 * N + 1;
-    int findbtwnRange = 2 * N;
-
-    for (int i = 0; i < N; i++) {
-        int x;
-        bool check;
-
-        do {
-            x = rand() % randIntMax;
-            check = true;
-
-            for (int j = 0; j < i; j++) {
-                if (x == randArray[j]) {
-                    check = false;
-                    break;
-                }
+        if (command == "quit") {
+            return 0;
+        } else if (command == "add") {
+            for (const long long key : readNumbers(words, 0, "add 5 3 8")) {
+                std::cout << (tree.insert(key) ? "Added " : "Already there: ") << key << "\n";
             }
-        } while (!check);
-
-        randArray[i] = x;
-    }
-
-    for (int i = 0; i < N; i++) {
-        insertInTree(randArray[i]);
-    }
-
-    cout << "\nThe following keys are all of the random keys generated between 0 and 3N that appear in the B-Tree:" << endl;
-    traverse(root);
-    cout << "\n\nThe following keys are all of the random keys in the range of N and 2N that appear in the B-Tree:" << endl;
-
-    for (int j = 0; j < N; j++) {
-        if ((randArray[j] <= findbtwnRange) && (randArray[j] >= N)) {
-            cout << randArray[j] << " ";
+        } else if (command == "remove") {
+            for (const long long key : readNumbers(words, 0, "remove 5")) {
+                std::cout << (tree.remove(key) ? "Removed " : "Not in the tree: ") << key << "\n";
+            }
+        } else if (command == "find") {
+            for (const long long key : readNumbers(words, 0, "find 5")) {
+                std::cout << (tree.contains(key) ? "In the tree: " : "Not in the tree: ") << key << "\n";
+            }
+        } else if (command == "range") {
+            const std::vector<long long> limits = readNumbers(words, 2, "range 10 20");
+            if (!limits.empty()) {
+                showRange(tree, limits[0], limits[1]);
+            }
+        } else if (command == "random") {
+            const std::vector<long long> count = readNumbers(words, 1, "random 1000");
+            if (!count.empty()) {
+                fillRandomly(tree, count[0], random);
+            }
+        } else if (command == "show") {
+            show(tree);
+        } else if (command == "clear") {
+            tree.clear();
+            std::cout << "The tree is empty.\n";
+        } else if (command == "help") {
+            showHelp();
+        } else if (!command.empty()) {
+            std::cout << "Unknown command: " << command << ". Enter help to see the list.\n";
         }
     }
-
-    cout << "\n";
-
+    std::cout << "\n";
     return 0;
-}
-
-// Function to create a new node with a single key
-TreeNode* createNode(int key, TreeNode* child) {
-    TreeNode* newNode = new TreeNode;
-    newNode->keys[1] = key;
-    newNode->numKeys = 1;
-    newNode->children[0] = nullptr;
-    newNode->children[1] = child;
-    return newNode;
-}
-
-// Function to insert a key into a node at a specified location
-void insertInNode(int key, int location, TreeNode* node, TreeNode* child) {
-    int count = node->numKeys;
-    while (count > location) {
-        node->keys[count + 1] = node->keys[count];
-        node->children[count + 2] = node->children[count + 1];
-        count--;
-    }
-    node->keys[count + 1] = key;
-    node->children[count + 1] = child;
-    node->numKeys++;
-}
-
-// Function to transfer keys from one node to another during node splitting
-void transferNode(int key, int* ptrKey, int location, TreeNode* node, TreeNode* child, TreeNode** newNode) {
-    int mid = (location > MIN_KEYS) ? MIN_KEYS + 1 : MIN_KEYS;
-    *newNode = new TreeNode;
-
-    for (int i = mid + 1, j = 1; i <= MAX_KEYS; i++, j++) {
-        (*newNode)->keys[j] = node->keys[i];
-        (*newNode)->children[j] = node->children[i];
-    }
-
-    (*newNode)->numKeys = MAX_KEYS - mid;
-    node->numKeys = mid;
-
-    if (MIN_KEYS >= location) {
-        insertInNode(key, location, node, child);
-    } else {
-        insertInNode(key, location - mid, *newNode, child);
-    }
-
-    *ptrKey = node->keys[node->numKeys];
-    (*newNode)->children[0] = node->children[node->numKeys];
-    node->numKeys--;
-}
-
-// Function to find the appropriate node for inserting a key
-int nodeValue(int key, int* ptrKey, TreeNode* node, TreeNode** child) {
-    int location;
-    if (!node) {
-        *ptrKey = key;
-        *child = nullptr;
-        return 1;
-    }
-    if (node->keys[1] > key) {
-        location = 0;
-    } else {
-        for (location = node->numKeys; (node->keys[location] > key && location > 1); location--);
-    }
-    if (nodeValue(key, ptrKey, node->children[location], child)) {
-        if (node->numKeys < MAX_KEYS) {
-            insertInNode(*ptrKey, location, node, *child);
-        } else {
-            transferNode(*ptrKey, ptrKey, location, node, *child, child);
-            return 1;
-        }
-    }
-    return 0;
-}
-
-// Function to insert a key into the B-tree
-void insertInTree(int key) {
-    int value;
-    int insert;
-    TreeNode* child;
-    value = nodeValue(key, &insert, root, &child);
-    if (value)
-        root = createNode(insert, child);
-}
-
-// Function to traverse the B-tree and output keys in sorted order
-void traverse(TreeNode* current) {
-    if (current) {
-        int index;
-        for (index = 0; index < current->numKeys; index++) {
-            traverse(current->children[index]);
-            cout << current->keys[index + 1] << " ";
-        }
-        traverse(current->children[index]);
-    }
 }

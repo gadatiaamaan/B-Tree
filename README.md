@@ -1,52 +1,76 @@
-#### WELCOME TO THIS B-TREE
+# B-Tree
 
-This program is designed to perform the following tasks:
+[![CI](https://github.com/gadatiaamaan/B-Tree/actions/workflows/ci.yml/badge.svg)](https://github.com/gadatiaamaan/B-Tree/actions/workflows/ci.yml)
 
-1. **Generate Random Keys**: The program will ask the user for the number of elements to insert into the B-tree. It generates a sequence of random integers within the range [0, 3*N], where N is the user-input number, ensuring no duplicate values.
+A B-tree in C++17, the data structure behind many databases and file systems, with a small program to explore it. It supports adding, removing, finding, and range searches, and has no dependencies.
 
-2. **Build B-Tree**: It constructs a 5-way B-tree using the randomly generated keys in the sequence order.
+**The short version:** the [Overview](docs/OVERVIEW.md) covers what it does and how it's built, in two minutes.
 
-3. **Search and Return Keys**: The program searches for and returns any keys in the range [N, 2*N].
+```
+> add 10 20 30 40 50 60 70 80 90 100 110 120
+> show
+[30 60 90]
+[10 20] [40 50] [70 80] [100 110 120]
+Keys: 12, nodes: 5, levels: 2
 
----
+> range 35 75
+40 50 60 70
+Found 4 from 35 to 75, reading 3 of 5 nodes
+```
 
-#### Technologies, Algorithms, and Concepts Used
+Each line of the drawing is a level of the tree, and each pair of brackets is a node.
 
-This program is implemented in C++ and utilizes several key technologies, algorithms, and concepts to implement a B-tree data structure efficiently:
+## Run it
 
-1. **B-tree**: The program implements a B-tree data structure for efficient storage and retrieval of large sets of data. B-trees are balanced multiway search trees, commonly used in database systems and file systems.
+You need `make` and a C++17 compiler.
 
-2. **Node Splitting**: When a node in the B-tree becomes full, the program employs node splitting, a fundamental operation in B-tree insertion. This ensures that the tree remains balanced and maintains its properties.
+```sh
+make run        # build and start the program
+make test       # run the tests
+make sanitize   # run the tests with memory and undefined behavior checks
+make leakcheck  # run the tests under Valgrind (Linux)
+```
 
-3. **Node Insertion**: The program handles the insertion of keys into B-tree nodes, ensuring that the tree's properties are preserved at all times. It follows the rules of B-tree insertion, such as redistributing keys between nodes when necessary.
+Enter `random 5000` to fill the tree with random keys, or `help` to see every command.
 
-4. **Traversal**: Traversal of the B-tree is performed to output keys in sorted order. This traversal ensures that all keys stored in the tree are visited and displayed correctly.
+## Use the tree
 
----
+`BTree.h` is all you need. Choose how many children a node can have, which is 5 by default.
 
-#### Running the Program
+```cpp
+#include "BTree.h"
 
-To execute the program:
+BTree<int, 64> tree;
 
-1. **Compilation**: Open your terminal and navigate to the directory containing the source code.
+tree.insert(20);
+tree.insert(10);
+tree.contains(10);            // true
+tree.findRange(5, 15).keys;   // {10}
+tree.remove(20);
+```
 
-2. **Make Run**: Type `make run` and press Enter. This will compile and run the program.
+## Why not a binary tree?
 
-3. **Input Number of Elements**: Follow the prompts to input the number of elements (N) for the B-tree. Ensure the input is greater than or equal to 400.
+Databases keep their trees on disk, where each step down means a slow read. A B-tree puts many keys in each node, so there are fewer steps. I measured this with a million random keys:
 
-4. **View Outputs**:
-   - The program will display all random keys generated between 0 and 3N as they appear in the B-tree.
-   - It will then show the keys found within the range [N, 2*N].
+| Children in a node | Levels | Nodes read to find 354 keys in a range |
+| --- | --- | --- |
+| Up to 5 | 11 | 142 |
+| Up to 256 | 3 | 5 |
 
----
+This version keeps its nodes in memory. The structure is the same.
 
-#### Cleanup
+## Design
 
-After running the program, you can clean up by typing `make clean` into the terminal. This will remove any generated files.
+- **Adding:** a key goes into a leaf. If the node gets too full, it splits in two and its middle key moves up. Only a split of the root adds a level, so every leaf stays on the same level.
+- **Removing:** a node that gets too empty borrows a key from a neighbor, or joins with it if neither neighbor can spare one.
+- **Range search:** skips every part of the tree that can't contain a match.
+- **Memory:** nodes are owned by `std::unique_ptr`, so they're deleted automatically.
 
----
+## Files
 
-#### Program Requirements
-
-- **Input**: N (Number of elements)
-- **Output**: B-tree; Keys found in the range [N, 2*N]
+| File | Contents |
+| --- | --- |
+| `BTree.h` | The tree |
+| `main.cpp` | The program for exploring it |
+| `tests/test_b_tree.cpp` | The tests |
